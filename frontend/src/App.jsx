@@ -23,46 +23,55 @@ export default function App() {
     loadRecentSearches();
   }, []);
 
-  const loadRecentSearches = async () => {
-    try {
-      const cities = await getRecentSearches();
-      setRecentCities(Array.isArray(cities) ? cities : []);
-    } catch (err) {
-      console.error("Failed to load recent searches:", err);
-    }
-  };
+  // inside App.jsx (only replace these functions)
+const loadRecentSearches = async () => {
+  try {
+    const cities = await getRecentSearches();
+    setRecentCities(cities || []);
+  } catch (err) {
+    console.error("loadRecentSearches error:", err);
+    setRecentCities([]);
+  }
+};
 
-  const handleSearch = async (city) => {
-    try {
-      if (!city || typeof city !== "string" || !city.trim()) return;
+const handleSearch = async (city) => {
+  if (!city || !city.trim()) return;
 
-      setLoading(true);
-      setError(null);
+  setLoading(true);
+  setError(null);
 
-      const [weatherData, forecastData] = await Promise.all([
-        fetchWeather(city),
-        fetchForecast(city),
-      ]);
+  try {
+    // do weather + forecast in parallel; safeFetch returns null/[] on errors
+    const [weatherData, forecastData] = await Promise.all([fetchWeather(city), fetchForecast(city)]);
 
-      setWeather(weatherData);
-      setForecast(forecastData);
-
-      // Save recent search (best-effort)
-      try {
-        await saveRecentSearch(weatherData.city || city);
-        await loadRecentSearches();
-      } catch (e) {
-        console.warn("Could not save recent search:", e);
-      }
-    } catch (err) {
-      console.error("Search error:", err);
-      setError(err.message || "Failed to fetch weather data. Please try again.");
+    if (!weatherData) {
+      setError("Could not fetch weather. Try again.");
       setWeather(null);
       setForecast([]);
-    } finally {
-      setLoading(false);
+      return;
     }
-  };
+
+    setWeather(weatherData);
+    setForecast(forecastData || []);
+
+    // Save recent search but don't block UI if it fails
+    try {
+      await saveRecentSearch(weatherData.city || city);
+      // reload recent searches but don't throw if it fails
+      const updated = await getRecentSearches();
+      setRecentCities(updated || []);
+    } catch (saveErr) {
+      console.warn("saveRecentSearch error (ignored):", saveErr);
+    }
+  } catch (err) {
+    console.error("Search error:", err);
+    setError("Failed to fetch weather. Please try again.");
+    setWeather(null);
+    setForecast([]);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const handleRecentCityClick = (city) => {
     handleSearch(city);
